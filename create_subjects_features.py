@@ -1,3 +1,4 @@
+import os
 import statistics
 
 import sliding_window as sw
@@ -22,8 +23,8 @@ def do_windows_slicing(activity_windows):
     for windows in activity_windows:
         window = pd.DataFrame(windows)
         y.append(window.iloc[:, window.shape[1] - 1].value_counts().idxmax())
-        window.drop([window.shape[1] - 1], axis = 1, inplace = True)
-        window.reset_index(drop = True, inplace = True)
+        window = window.drop([window.shape[1] - 1], axis = 1)
+        window = window.reset_index(drop = True)
         numpy_window = window.to_numpy()
         x.append(numpy_window)
     return x, y
@@ -34,20 +35,23 @@ def calculate_features(x, y):
         features = pd.DataFrame(x[index])
         total_x_out = []
         for features_index in range(features.shape[1]):
+            # Windows are sliced from a frame that also held the text label, so the values arrive
+            # as Python objects; NumPy 2 no longer converts those for the FFT by itself
+            signal = features[features_index].to_numpy(dtype = float)
 
             # Uncomment this snippet of code for Cross-Correlation and comment the normal fft in the next line
             # temp_calculate_features_fourier = np.absolute(
             #     np.fft.ifft(
-            #         np.fft.fft(features[features_index].to_numpy())
-            #         * np.fft.fft(np.flip(features[features_index].to_numpy()))
+            #         np.fft.fft(signal)
+            #         * np.fft.fft(np.flip(signal))
             #     )
             # )
 
             # Comment and uncomment only the next line when needed
-            temp_calculate_features_fourier = np.absolute(np.fft.fft(features[features_index].to_numpy()))
+            temp_calculate_features_fourier = np.absolute(np.fft.fft(signal))
 
-            temp_calculate_features_mean = statistics.mean(features[features_index].to_numpy())
-            temp_calculate_features_std = statistics.stdev(features[features_index].to_numpy())
+            temp_calculate_features_mean = statistics.mean(signal)
+            temp_calculate_features_std = statistics.stdev(signal)
             x_out = np.insert(temp_calculate_features_fourier[:int(len(temp_calculate_features_fourier) * 0.1)],
                               0,
                               [temp_calculate_features_mean])
@@ -58,7 +62,7 @@ def calculate_features(x, y):
     x = pd.DataFrame(x)
     y = pd.DataFrame(y)
     pd_x_y = pd.concat([x, y], axis = 1)
-    pd_x_y.dropna(inplace = True)
+    pd_x_y = pd_x_y.dropna()
     new_x = pd_x_y.iloc[:, 0:pd_x_y.shape[1] - 1]
     new_y = pd_x_y.iloc[:, pd_x_y.shape[1] - 1]
     new_x = StandardScaler().fit_transform(new_x)
@@ -70,8 +74,7 @@ def remove_unwanted_columns(temp_df):
     if not {'id', 'attr_time'}.issubset(temp_df.columns):
         return temp_df
     else:
-        temp_df.drop(['id', 'attr_time'], axis = 1, inplace = True)
-        return temp_df
+        return temp_df.drop(['id', 'attr_time'], axis = 1)
 
 
 start = time.time()
@@ -82,6 +85,8 @@ print("Data extracted")
 get_function_duration(start)
 
 matches = ["shin", "waist", "thigh", "head", "chest", "upperarm"]
+
+os.makedirs("SubjectsFeatures", exist_ok = True)
 
 all_subjects_time = time.time()
 for i in range(15):
@@ -104,7 +109,7 @@ for i in range(15):
                 running_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
 
     running = pd.concat(running_total_per_row, axis = 1, ignore_index = True)
-    running.dropna(inplace = True)
+    running = running.dropna()
     running["label"] = "running"
     # print(running.shape)
 
@@ -122,7 +127,7 @@ for i in range(15):
                 sitting_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
 
     sitting = pd.concat(sitting_total_per_row, axis = 1, ignore_index = True)
-    sitting.dropna(inplace = True)
+    sitting = sitting.dropna()
     sitting["label"] = "sitting"
     # print(sitting.shape)
 
@@ -140,7 +145,7 @@ for i in range(15):
                 standing_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
 
     standing = pd.concat(standing_total_per_row, axis = 1, ignore_index = True)
-    standing.dropna(inplace = True)
+    standing = standing.dropna()
     standing["label"] = "standing"
     # print(standing.shape)
 
@@ -158,7 +163,7 @@ for i in range(15):
                 walking_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
 
     walking = pd.concat(walking_total_per_row, axis = 1, ignore_index = True)
-    walking.dropna(inplace = True)
+    walking = walking.dropna()
     walking["label"] = "walking"
     # print(walking.shape)
 
@@ -176,7 +181,7 @@ for i in range(15):
                 climbing_down_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
 
     climbing_down = pd.concat(climbing_down_total_per_row, axis = 1, ignore_index = True)
-    climbing_down.dropna(inplace = True)
+    climbing_down = climbing_down.dropna()
     climbing_down["label"] = "climbing_down"
     # print(climbing_down.shape)
 
@@ -194,7 +199,7 @@ for i in range(15):
                 climbing_up_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
 
     climbing_up = pd.concat(climbing_up_total_per_row, axis = 1, ignore_index = True)
-    climbing_up.dropna(inplace = True)
+    climbing_up = climbing_up.dropna()
     climbing_up["label"] = "climbing_up"
     # print(climbing_up.shape)
 
@@ -212,7 +217,7 @@ for i in range(15):
                 jumping_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
 
     jumping = pd.concat(jumping_total_per_row, axis = 1, ignore_index = True)
-    jumping.dropna(inplace = True)
+    jumping = jumping.dropna()
     jumping["label"] = "jumping"
     # print(jumping.shape)
 
@@ -230,7 +235,7 @@ for i in range(15):
                 lying_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
 
     lying = pd.concat(lying_total_per_row, axis = 1, ignore_index = True)
-    lying.dropna(inplace = True)
+    lying = lying.dropna()
     lying["label"] = "lying"
     # print(jumping.shape)
 
