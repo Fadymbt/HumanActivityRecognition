@@ -259,3 +259,10 @@ Thumbs.db
 
 # Remove Output folder
 Output/
+# Dataset and generated files: kept locally, not in git (see README for the dataset)
+Dataset/
+ZipFiles/
+SubjectsFeatures/
+Output/
+List Of Outputs/
+.idea/
