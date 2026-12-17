@@ -16,7 +16,18 @@ from sklearn.naive_bayes import GaussianNB
 from sklearn.ensemble import RandomForestClassifier, AdaBoostClassifier
 
 
+# One row per subject and classifier, written to Output/results.csv at the end
+results = []
+current_subject = 0
+
+
 def get_accuracy(y, y_pred, algorithm_name):
+    results.append({
+        "subject": current_subject + 1,
+        "classifier": algorithm_name,
+        "accuracy": round(accuracy_score(y, y_pred) * 100, 2),
+        "f1_macro": round(f1_score(y, y_pred, average = 'macro') * 100, 2),
+    })
     f1_macro = "f1 score macro " + algorithm_name + " = " + \
                str(round(f1_score(y, y_pred, average = 'macro') * 100, 4)) + "%"
     f1_micro = "f1 score micro " + algorithm_name + " = " + \
@@ -65,6 +76,7 @@ for i in range(15):
     all_subjects.append(get_subject(i))
 
 for i in range(len(all_subjects)):
+    current_subject = i
     single_subject_time = time.time()
     x_train_before_shuffle = []
     y_train_before_shuffle = []
@@ -160,6 +172,17 @@ for i in range(len(all_subjects)):
     get_function_duration(start)
 
     get_function_duration(single_subject_time)
+
+# Per-subject scores, and the average per classifier over all left-out subjects
+os.makedirs("Output", exist_ok = True)
+results = pd.DataFrame(results)
+results.to_csv("Output/results.csv", index = False)
+summary = (results.groupby("classifier")[["accuracy", "f1_macro"]]
+           .agg(["mean", "std"]).round(2)
+           .sort_values(("accuracy", "mean"), ascending = False))
+summary.to_csv("Output/summary.csv")
+print("\nAverage over all subjects (leave-one-subject-out):")
+print(summary.to_string())
 
 print("Full Execution time: ")
 get_function_duration(all_subjects_time)
