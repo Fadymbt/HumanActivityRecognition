@@ -8,7 +8,7 @@ from sklearn.preprocessing import StandardScaler
 
 from sklearn.model_selection import train_test_split
 from sklearn.neighbors import KNeighborsClassifier
-from sklearn.metrics import accuracy_score, f1_score, plot_confusion_matrix, ConfusionMatrixDisplay
+from sklearn.metrics import accuracy_score, f1_score, ConfusionMatrixDisplay
 from sklearn.svm import SVC
 from sklearn.neural_network import MLPClassifier
 from sklearn.tree import DecisionTreeClassifier
@@ -37,7 +37,6 @@ def get_function_duration(start_time):
 
 
 def generate_confusion_matrix(algorithm, x, y, algorithm_name, index, acc):
-    # plot_confusion_matrix(algorithm, x, y)
     ConfusionMatrixDisplay.from_estimator(algorithm, x, y)
     plt.title(algorithm_name + str(index + 1))
     plt.xticks(rotation = 90)
@@ -46,8 +45,8 @@ def generate_confusion_matrix(algorithm, x, y, algorithm_name, index, acc):
     if not os.path.exists("Output/Subject" + "_" + str(index + 1)):
         os.makedirs("Output/Subject" + "_" + str(index + 1))
     plt.savefig("Output/Subject" + "_" + str(index + 1) + "/" + algorithm_name + str(index + 1) + ".jpg")
-    plt.show()
-    return plt
+    # Free the figure, otherwise memory grows with every plot (15 subjects x 7 classifiers)
+    plt.close()
 
 
 def get_subject(subject_number):
