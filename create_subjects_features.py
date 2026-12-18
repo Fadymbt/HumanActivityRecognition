@@ -65,7 +65,6 @@ def calculate_features(x, y):
     pd_x_y = pd_x_y.dropna()
     new_x = pd_x_y.iloc[:, 0:pd_x_y.shape[1] - 1]
     new_y = pd_x_y.iloc[:, pd_x_y.shape[1] - 1]
-    new_x = StandardScaler().fit_transform(new_x)
     # print(new_x)
     return new_x, new_y
 
@@ -259,14 +258,12 @@ for i in range(15):
             size = all_activities_single_subject[j].shape[0]
 
     for j in range(0, len(all_activities_single_subject)):
-        remove_n = all_activities_single_subject[j].shape[0] - size
-        drop_indices = np.random.choice(all_activities_single_subject[j].index, remove_n, replace = False)
-        all_activities_single_subject[j] = all_activities_single_subject[j].drop(drop_indices)
-        print(all_activities_single_subject[j].shape)
-    all_activities_train_subjects = pd.concat(all_activities_single_subject, axis = 0, ignore_index = True)
+        all_activities_single_subject[j] = all_activities_single_subject[j].iloc[:size]
 
-    activity_windows_train_subjects, activity_indices_train_subjects \
-        = sw.sliding_window_samples(all_activities_train_subjects, 50, 25)
+        print(all_activities_single_subject[j].shape)
+    activity_windows_train_subjects = []
+    for activity in all_activities_single_subject:
+        activity_windows_train_subjects.extend(sw.sliding_window_samples(activity, 50, 25)[0])
 
     start = time.time()
     x_train_before_shuffle, y_train_before_shuffle = do_windows_slicing(activity_windows_train_subjects)
