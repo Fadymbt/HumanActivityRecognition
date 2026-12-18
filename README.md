@@ -10,20 +10,30 @@ Leave-one-subject-out evaluation over 15 subjects: each model is trained on 14 p
 
 | Classifier | Accuracy (%) | F1 macro (%) |
 |---|---|---|
-| K-Nearest Neighbours | **97.68 ± 6.41** | **97.15 ± 8.42** |
-| Random Forest | 97.52 ± 6.81 | 96.98 ± 8.84 |
-| SVM (SVC) | 96.33 ± 8.81 | 95.46 ± 11.15 |
-| MLP | 96.30 ± 8.75 | 95.30 ± 11.40 |
-| Gaussian Naive Bayes | 94.01 ± 7.49 | 93.37 ± 9.36 |
-| Decision Tree | 87.07 ± 22.57 | 85.50 ± 24.39 |
-| AdaBoost (Decision Tree) | 84.22 ± 26.33 | 82.60 ± 28.77 |
+| Random Forest | **92.62 ± 7.75** | **91.86 ± 9.54** |
+| K-Nearest Neighbours | 85.95 ± 10.46 | 84.44 ± 12.41 |
+| Decision Tree | 85.57 ± 13.44 | 84.07 ± 16.28 |
+| AdaBoost (Decision Tree) | 84.20 ± 17.10 | 82.43 ± 20.40 |
+| Gaussian Naive Bayes | 84.12 ± 16.61 | 80.93 ± 22.09 |
+| MLP | 83.26 ± 11.44 | 81.27 ± 13.68 |
+| SVM (SVC) | 83.24 ± 21.31 | 80.54 ± 26.10 |
 
 **Takeaways**
 
-- KNN and Random Forest reach about 97.6% accuracy on unseen people.
-- Four activities that differ strongly in motion and posture, with six sensor positions, make this an easier setup than the full 8-activity task.
-- Single decision trees and AdaBoost score lower and vary a lot from person to person (std above 20 points). They overfit to how individual subjects move.
+- Random Forest is clearly best on unseen people, at about 92.6% accuracy, and also the most consistent across subjects.
+- The spread between people is large (std of 8 to 21 points). Some subjects wore sensors rotated or upside down (e.g. subjects 3, 8 and 15), which shifts the raw x/y/z readings the features are built on.
 - Per-subject numbers are in `Output/results.csv` and the table above is `Output/summary.csv` after a run.
+
+### A bug that inflated earlier results
+
+An earlier version of this project reported about 97% accuracy. While reviewing it I found that the sensor files were read in filesystem order, which differed between activity folders. So the same feature column held, for example, the shin sensor in running data but the thigh sensor in sitting data. The models could partly recognise the activity from *which sensor sat in which column* instead of from the movement itself. Reading the files in sorted order fixed it. At the same time:
+
+- feature scaling is now fitted on the training subjects only (it used to be fitted per subject, including the test subject),
+- class balancing keeps one continuous block of each recording instead of deleting random samples, which had punched gaps into the time series,
+- each activity is windowed on its own, so no window mixes two activities,
+- random seeds are fixed, so runs are reproducible.
+
+The numbers above are from the fixed pipeline.
 
 <!-- Add 2-3 confusion matrices here, e.g.:
 <p float="left">
@@ -60,9 +70,9 @@ Dataset/
 
 ## Method
 
-1. **Windowing.** Each signal is cut into sliding windows of 50 samples with 25% overlap (`sliding_window.py`).
+1. **Windowing.** Sensor files are read in sorted order so every column is the same sensor for every subject. Each activity's signal is cut into sliding windows of 50 samples with 25% overlap (`sliding_window.py`).
 2. **Features.** For every window and every axis of every body position: mean, standard deviation, and the first 10% of the FFT magnitudes (`create_subjects_features.py`).
-3. **Scaling.** Features are standardised per subject with `StandardScaler`, so each person's data is centred on their own average. This uses no labels, but it does use the test subject's own unlabelled statistics.
+3. **Scaling.** Features are standardised with `StandardScaler`, fitted on the 14 training subjects only and then applied to the test subject.
 4. **Evaluation.** Leave-one-subject-out cross-validation with 7 scikit-learn classifiers. Accuracy, macro F1 and a confusion matrix are saved for every subject and model (`main.py`).
 
 ## Project structure
@@ -88,7 +98,7 @@ docker run --rm -v "$PWD":/app -u "$(id -u):$(id -g)" har python create_subjects
 docker run --rm -v "$PWD":/app -u "$(id -u):$(id -g)" har python main.py
 ```
 
-The full evaluation takes about 14 minutes on a laptop.
+The full evaluation takes about 30 minutes on a laptop.
 
 **Stack:** Python 3.13, NumPy, pandas, scikit-learn, Matplotlib.
 
