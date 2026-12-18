@@ -1,13 +1,30 @@
 import os
-import statistics
-
-import sliding_window as sw
-import read_dataset as rd
-import pandas as pd
-import numpy as np
 import time
 
-from sklearn.preprocessing import StandardScaler
+import numpy as np
+import pandas as pd
+from joblib import Parallel, delayed
+
+import read_dataset as rd
+
+
+DATASET_PATH = "Dataset"
+NUMBER_OF_SUBJECTS = 15
+
+# More: "climbing_down", "climbing_up", "jumping", "lying"
+ACTIVITIES = ["running", "sitting", "standing", "walking"]
+
+# Forearm is left out
+BODY_PARTS = ["shin", "waist", "thigh", "head", "chest", "upperarm"]
+
+# Any of ["acc", "gyr", "mag"]
+SENSORS = ["acc"]
+
+WINDOW_SIZE = 50  # samples per window
+WINDOW_OVERLAP = 25  # percent
+
+# Processes to use, -1 = all CPU cores
+N_JOBS = -1
 
 
 def get_function_duration(start_time):
@@ -17,269 +34,74 @@ def get_function_duration(start_time):
     print("{:0>2}:{:0>2}:{:05.2f}".format(int(hours), int(minutes), seconds), "\n")
 
 
-def do_windows_slicing(activity_windows):
-    y = []
-    x = []
-    for windows in activity_windows:
-        window = pd.DataFrame(windows)
-        y.append(window.iloc[:, window.shape[1] - 1].value_counts().idxmax())
-        window = window.drop([window.shape[1] - 1], axis = 1)
-        window = window.reset_index(drop = True)
-        numpy_window = window.to_numpy()
-        x.append(numpy_window)
-    return x, y
-
-
-def calculate_features(x, y):
-    for index in range(len(x)):
-        features = pd.DataFrame(x[index])
-        total_x_out = []
-        for features_index in range(features.shape[1]):
-            # Windows are sliced from a frame that also held the text label, so the values arrive
-            # as Python objects; NumPy 2 no longer converts those for the FFT by itself
-            signal = features[features_index].to_numpy(dtype = float)
-
-            # Uncomment this snippet of code for Cross-Correlation and comment the normal fft in the next line
-            # temp_calculate_features_fourier = np.absolute(
-            #     np.fft.ifft(
-            #         np.fft.fft(signal)
-            #         * np.fft.fft(np.flip(signal))
-            #     )
-            # )
-
-            # Comment and uncomment only the next line when needed
-            temp_calculate_features_fourier = np.absolute(np.fft.fft(signal))
-
-            temp_calculate_features_mean = statistics.mean(signal)
-            temp_calculate_features_std = statistics.stdev(signal)
-            x_out = np.insert(temp_calculate_features_fourier[:int(len(temp_calculate_features_fourier) * 0.1)],
-                              0,
-                              [temp_calculate_features_mean])
-            x_out = np.insert(x_out, 0, [temp_calculate_features_std])
-            total_x_out.append(x_out)
-        total_x_out = np.concatenate(total_x_out)
-        x[index] = total_x_out
-    x = pd.DataFrame(x)
-    y = pd.DataFrame(y)
-    pd_x_y = pd.concat([x, y], axis = 1)
-    pd_x_y = pd_x_y.dropna()
-    new_x = pd_x_y.iloc[:, 0:pd_x_y.shape[1] - 1]
-    new_y = pd_x_y.iloc[:, pd_x_y.shape[1] - 1]
-    # print(new_x)
-    return new_x, new_y
-
-
 def remove_unwanted_columns(temp_df):
     if not {'id', 'attr_time'}.issubset(temp_df.columns):
         return temp_df
-    else:
-        return temp_df.drop(['id', 'attr_time'], axis = 1)
+    return temp_df.drop(['id', 'attr_time'], axis = 1)
 
 
-start = time.time()
-print("Started Execution")
-path = "Dataset"
-dataset = rd.get_all_subjects_data(path)
-print("Data extracted")
-get_function_duration(start)
+def build_activity_frame(sensor_files, activity):
+    body_part_frames = [pd.DataFrame(remove_unwanted_columns(data))
+                        for file_name, data in sensor_files
+                        if any(body_part in file_name for body_part in BODY_PARTS)]
+    frame = pd.concat(body_part_frames, axis = 1, ignore_index = True)
+    frame = frame.dropna()
+    frame["label"] = activity
+    return frame
 
-matches = ["shin", "waist", "thigh", "head", "chest", "upperarm"]
 
-os.makedirs("SubjectsFeatures", exist_ok = True)
+# Returns an array of shape (windows, WINDOW_SIZE, columns)
+def make_windows(frame):
+    data = frame.drop(columns = "label").to_numpy(dtype = float)
+    step = WINDOW_SIZE - int(WINDOW_OVERLAP / 100 * WINDOW_SIZE)
+    starts = np.arange(0, len(data) - WINDOW_SIZE, step)
+    return data[starts[:, None] + np.arange(WINDOW_SIZE)]
 
-all_subjects_time = time.time()
-for i in range(15):
-    # if i == 1 or i == 5 or i == 6:
-    #     continue
-    print("subject ", i)
-    single_subject_time = time.time()
 
-    # Running Dataframe from dataset
-    running_total_per_row = []
+# Per column: std, mean, first 10% of the FFT
+# Cross-correlation instead: np.absolute(np.fft.ifft(np.fft.fft(w, axis = 1) * np.fft.fft(np.flip(w, axis = 1), axis = 1), axis = 1))
+def calculate_features(windows):
+    fourier = np.absolute(np.fft.fft(windows, axis = 1))[:, :int(WINDOW_SIZE * 0.1), :]
+    std = windows.std(axis = 1, ddof = 1)[:, None, :]
+    mean = windows.mean(axis = 1)[:, None, :]
+    features = np.concatenate([std, mean, fourier], axis = 1)
 
-    """ sensor_index loops through the sensors in the Dataset Dataframe
-    body_part_index loops through the body parts where the sensors were placed
-    and looks for the matches wanted in the matches list in the beginning of the code
-    once the body part is found, it is then appended to the running_total_per_row list """
-    for sensor_index in range(len(dataset[i][1])):
-        for body_part_index in range(len(dataset[i][1][sensor_index])):
-            if any(x in dataset[i][1][sensor_index][body_part_index][0] for x in matches):
-                temp = dataset[i][1][sensor_index][body_part_index][1]
-                running_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
+    # (windows, features per column, columns) -> one row per window, grouped by column
+    return features.transpose(0, 2, 1).reshape(len(windows), -1)
 
-    running = pd.concat(running_total_per_row, axis = 1, ignore_index = True)
-    running = running.dropna()
-    running["label"] = "running"
-    # print(running.shape)
 
-    # Sitting Dataframe from dataset
-    sitting_total_per_row = []
-
-    """ sensor_index loops through the sensors in the Dataset Dataframe
-    body_part_index loops through the body parts where the sensors were placed
-    and looks for the matches wanted in the matches list in the beginning of the code
-    once the body part is found, it is then appended to the sitting_total_per_row list """
-    for sensor_index in range(len(dataset[i][2])):
-        for body_part_index in range(len(dataset[i][2][sensor_index])):
-            if any(x in dataset[i][2][sensor_index][body_part_index][0] for x in matches):
-                temp = dataset[i][2][sensor_index][body_part_index][1]
-                sitting_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
-
-    sitting = pd.concat(sitting_total_per_row, axis = 1, ignore_index = True)
-    sitting = sitting.dropna()
-    sitting["label"] = "sitting"
-    # print(sitting.shape)
-
-    # Standing Dataframe from dataset
-    standing_total_per_row = []
-
-    """ sensor_index loops through the sensors in the Dataset Dataframe
-    body_part_index loops through the body parts where the sensors were placed
-    and looks for the matches wanted in the matches list in the beginning of the code
-    once the body part is found, it is then appended to the standing_total_per_row list """
-    for sensor_index in range(len(dataset[i][3])):
-        for body_part_index in range(len(dataset[i][3][sensor_index])):
-            if any(x in dataset[i][3][sensor_index][body_part_index][0] for x in matches):
-                temp = dataset[i][3][sensor_index][body_part_index][1]
-                standing_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
-
-    standing = pd.concat(standing_total_per_row, axis = 1, ignore_index = True)
-    standing = standing.dropna()
-    standing["label"] = "standing"
-    # print(standing.shape)
-
-# Walking Dataframe from dataset
-    walking_total_per_row = []
-
-    """ sensor_index loops through the sensors in the Dataset Dataframe
-    body_part_index loops through the body parts where the sensors were placed
-    and looks for the matches wanted in the matches list in the beginning of the code
-    once the body part is found, it is then appended to the walking_total_per_row list """
-    for sensor_index in range(len(dataset[i][4])):
-        for body_part_index in range(len(dataset[i][4][sensor_index])):
-            if any(x in dataset[i][4][sensor_index][body_part_index][0] for x in matches):
-                temp = dataset[i][4][sensor_index][body_part_index][1]
-                walking_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
-
-    walking = pd.concat(walking_total_per_row, axis = 1, ignore_index = True)
-    walking = walking.dropna()
-    walking["label"] = "walking"
-    # print(walking.shape)
-
-# Climbing down Dataframe from dataset
-    climbing_down_total_per_row = []
-
-    """ sensor_index loops through the sensors in the Dataset Dataframe
-    body_part_index loops through the body parts where the sensors were placed
-    and looks for the matches wanted in the matches list in the beginning of the code
-    once the body part is found, it is then appended to the climbing_down_total_per_row list """
-    for sensor_index in range(len(dataset[i][5])):
-        for body_part_index in range(len(dataset[i][5][sensor_index])):
-            if any(x in dataset[i][5][sensor_index][body_part_index][0] for x in matches):
-                temp = dataset[i][5][sensor_index][body_part_index][1]
-                climbing_down_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
-
-    climbing_down = pd.concat(climbing_down_total_per_row, axis = 1, ignore_index = True)
-    climbing_down = climbing_down.dropna()
-    climbing_down["label"] = "climbing_down"
-    # print(climbing_down.shape)
-
-    # Climbing up Dataframe from dataset
-    climbing_up_total_per_row = []
-
-    """ sensor_index loops through the sensors in the Dataset Dataframe
-    body_part_index loops through the body parts where the sensors were placed
-    and looks for the matches wanted in the matches list in the beginning of the code
-    once the body part is found, it is then appended to the climbing_up_total_per_row list """
-    for sensor_index in range(len(dataset[i][6])):
-        for body_part_index in range(len(dataset[i][6][sensor_index])):
-            if any(x in dataset[i][6][sensor_index][body_part_index][0] for x in matches):
-                temp = dataset[i][6][sensor_index][body_part_index][1]
-                climbing_up_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
-
-    climbing_up = pd.concat(climbing_up_total_per_row, axis = 1, ignore_index = True)
-    climbing_up = climbing_up.dropna()
-    climbing_up["label"] = "climbing_up"
-    # print(climbing_up.shape)
-
-    # Jumping Dataframe from dataset
-    jumping_total_per_row = []
-
-    """ sensor_index loops through the sensors in the Dataset Dataframe
-    body_part_index loops through the body parts where the sensors were placed
-    and looks for the matches wanted in the matches list in the beginning of the code
-    once the body part is found, it is then appended to the jumping_total_per_row list """
-    for sensor_index in range(len(dataset[i][7])):
-        for body_part_index in range(len(dataset[i][7][sensor_index])):
-            if any(x in dataset[i][7][sensor_index][body_part_index][0] for x in matches):
-                temp = dataset[i][7][sensor_index][body_part_index][1]
-                jumping_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
-
-    jumping = pd.concat(jumping_total_per_row, axis = 1, ignore_index = True)
-    jumping = jumping.dropna()
-    jumping["label"] = "jumping"
-    # print(jumping.shape)
-
-    # Lying Dataframe from dataset
-    lying_total_per_row = []
-
-    """ sensor_index loops through the sensors in the Dataset Dataframe
-    body_part_index loops through the body parts where the sensors were placed
-    and looks for the matches wanted in the matches list in the beginning of the code
-    once the body part is found, it is then appended to the lying_total_per_row list """
-    for sensor_index in range(len(dataset[i][8])):
-        for body_part_index in range(len(dataset[i][8][sensor_index])):
-            if any(x in dataset[i][8][sensor_index][body_part_index][0] for x in matches):
-                temp = dataset[i][8][sensor_index][body_part_index][1]
-                lying_total_per_row.append(pd.DataFrame(remove_unwanted_columns(temp)))
-
-    lying = pd.concat(lying_total_per_row, axis = 1, ignore_index = True)
-    lying = lying.dropna()
-    lying["label"] = "lying"
-    # print(jumping.shape)
-
-    print(running.shape)
-    print(sitting.shape)
-    print(standing.shape)
-    print(walking.shape)
-    print(climbing_down.shape)
-    print(climbing_up.shape)
-    print(jumping.shape)
-    print(lying.shape)
-    print("\n")
-
-    # [running, sitting, standing, walking,
-    #  climbing_down, climbing_up, jumping, lying]
-    all_activities_single_subject = [running, sitting, standing, walking]
-
-    size = all_activities_single_subject[0].shape[0]
-    for j in range(1, len(all_activities_single_subject)):
-        if size > all_activities_single_subject[j].shape[0]:
-            size = all_activities_single_subject[j].shape[0]
-
-    for j in range(0, len(all_activities_single_subject)):
-        all_activities_single_subject[j] = all_activities_single_subject[j].iloc[:size]
-
-        print(all_activities_single_subject[j].shape)
-    activity_windows_train_subjects = []
-    for activity in all_activities_single_subject:
-        activity_windows_train_subjects.extend(sw.sliding_window_samples(activity, 50, 25)[0])
-
+def create_subject_features(subject_index):
     start = time.time()
-    x_train_before_shuffle, y_train_before_shuffle = do_windows_slicing(activity_windows_train_subjects)
-    print("Slicing done")
+    sensor_files = rd.get_subject_data(DATASET_PATH, subject_index + 1, ACTIVITIES, SENSORS)
+    activity_frames = [build_activity_frame(sensor_files[activity], activity) for activity in ACTIVITIES]
+
+    # Balance the classes
+    size = min(frame.shape[0] for frame in activity_frames)
+    activity_frames = [frame.iloc[:size] for frame in activity_frames]
+
+    # Window each activity separately
+    x = []
+    y = []
+    for activity, frame in zip(ACTIVITIES, activity_frames):
+        windows = make_windows(frame)
+        x.append(calculate_features(windows))
+        y += [activity] * len(windows)
+
+    x = pd.DataFrame(np.concatenate(x))
+    y = pd.DataFrame({"0": y})
+    keep = x.notna().all(axis = 1)
+    x[keep].to_csv("SubjectsFeatures/subject_" + str(subject_index) + "_x.csv", index = False)
+    y[keep].to_csv("SubjectsFeatures/subject_" + str(subject_index) + "_y.csv", index = False)
+    print("subject", subject_index, "done:", int(keep.sum()), "windows of", size, "rows per activity")
     get_function_duration(start)
 
-    start = time.time()
-    x_train_before_shuffle, y_train_before_shuffle = calculate_features(x_train_before_shuffle, y_train_before_shuffle)
-    print("Feature Calculation done in : ")
-    get_function_duration(start)
 
-    x_train = pd.DataFrame(x_train_before_shuffle)
-    y_train = pd.DataFrame(y_train_before_shuffle)
+if __name__ == "__main__":
+    os.makedirs("SubjectsFeatures", exist_ok = True)
+    all_subjects_time = time.time()
+    
+    # One process per subject, on all CPU cores
+    Parallel(n_jobs = N_JOBS)(delayed(create_subject_features)(i) for i in range(NUMBER_OF_SUBJECTS))
 
-    x_train.to_csv("SubjectsFeatures/subject_" + str(i) + "_x.csv", index = False)
-    y_train.to_csv("SubjectsFeatures/subject_" + str(i) + "_y.csv", index = False)
-
-print("Full Execution time: ")
-get_function_duration(all_subjects_time)
+    print("Full Execution time: ")
+    get_function_duration(all_subjects_time)

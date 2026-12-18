@@ -70,7 +70,7 @@ Dataset/
 
 ## Method
 
-1. **Windowing.** Sensor files are read in sorted order so every column is the same sensor for every subject. Each activity's signal is cut into sliding windows of 50 samples with 25% overlap (`sliding_window.py`).
+1. **Windowing.** Sensor files are read in sorted order so every column is the same sensor for every subject. Each activity's signal is cut into sliding windows of 50 samples with 25% overlap.
 2. **Features.** For every window and every axis of every body position: mean, standard deviation, and the first 10% of the FFT magnitudes (`create_subjects_features.py`).
 3. **Scaling.** Features are standardised with `StandardScaler`, fitted on the 14 training subjects only and then applied to the test subject.
 4. **Evaluation.** Leave-one-subject-out cross-validation with 7 scikit-learn classifiers. Accuracy, macro F1 and a confusion matrix are saved for every subject and model (`main.py`).
@@ -80,8 +80,7 @@ Dataset/
 | File | What it does |
 |---|---|
 | `read_dataset.py` | Loads the raw CSVs per subject, activity and body position |
-| `sliding_window.py` | Splits signals into overlapping windows |
-| `create_subjects_features.py` | Builds the feature table for each subject into `SubjectsFeatures/` |
+| `create_subjects_features.py` | Windows the signals and builds the feature table for each subject into `SubjectsFeatures/` |
 | `main.py` | Trains and evaluates the classifiers, writes results and plots to `Output/` |
 
 ## Running it
@@ -98,9 +97,14 @@ docker run --rm -v "$PWD":/app -u "$(id -u):$(id -g)" har python create_subjects
 docker run --rm -v "$PWD":/app -u "$(id -u):$(id -g)" har python main.py
 ```
 
-The full evaluation takes about 30 minutes on a laptop.
+Both scripts run the 15 subjects in parallel on all CPU cores but one (change `N_JOBS` at the top of each script).
 
 **Stack:** Python 3.13, NumPy, pandas, scikit-learn, Matplotlib.
+
+## Versions
+
+- **v2.0 (current):** the same method and the same results as v1.0, refactored. The copy-pasted blocks became loops, the features are computed with NumPy, and subjects run in parallel, so a full run takes about 11 minutes instead of 31. Activities, body parts and sensors are set at the top of `create_subjects_features.py`.
+- **[v1.0](https://github.com/Fadymbt/HumanActivityRecognition/tree/v1.0):** the original code, with the evaluation bugs described above fixed.
 
 ## License
 
