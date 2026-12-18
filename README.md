@@ -1,8 +1,10 @@
 # Human Activity Recognition
 
+[![Lint](https://github.com/Fadymbt/HumanActivityRecognition/actions/workflows/lint.yml/badge.svg)](https://github.com/Fadymbt/HumanActivityRecognition/actions/workflows/lint.yml)
+
 Classifies what a person is doing (running, sitting, standing, walking) from body-worn accelerometer data, and measures how well seven classic machine learning models generalise to **people they have never seen**.
 
-<!-- TODO: one line on context, e.g. "University project for <course>, <year>" or "Bachelor thesis, <university>, <year>". Say if it was a team project and what your part was. -->
+University project for a Data Science seminar.
 
 ## Results
 
@@ -35,13 +37,12 @@ An earlier version of this project reported about 97% accuracy. While reviewing 
 
 The numbers above are from the fixed pipeline.
 
-<!-- Add 2-3 confusion matrices here, e.g.:
+The same person (subject 8, whose chest sensor was rotated) seen by two models. Random Forest still gets 98.8%, while the SVM falls to chance (25%):
+
 <p float="left">
-  <img src="docs/confusion_knn.jpg" width="32%" />
-  <img src="docs/confusion_rfc.jpg" width="32%" />
-  <img src="docs/confusion_adadtree.jpg" width="32%" />
+  <img src="docs/subject8_random_forest.jpg" width="45%" />
+  <img src="docs/subject8_svm.jpg" width="45%" />
 </p>
--->
 
 ## Dataset
 
@@ -53,7 +54,14 @@ This project uses:
 - **Body positions:** shin, waist, thigh, head, chest, upper arm
 - **Activities:** running, sitting, standing, walking
 
-The dataset is not included in this repository. Download it and unpack the accelerometer CSVs so the folder looks like this:
+The dataset is not included in this repository. Download `realworld2016_dataset.zip` from the link above, unzip it, then let the script sort the per-sensor zip files into the folder layout the code expects:
+
+```bash
+unzip realworld2016_dataset.zip -d realworld2016_dataset
+docker run --rm -v "$PWD":/app -u "$(id -u):$(id -g)" har python prepare_dataset.py realworld2016_dataset
+```
+
+This creates:
 
 ```
 Dataset/
@@ -68,6 +76,8 @@ Dataset/
   subject_15/
 ```
 
+For some subjects the climbing activities were recorded in several sessions (`acc_climbingdown_1_csv.zip`, `_2`, ...). The script reports those as missing. They are not used by the default four activities.
+
 ## Method
 
 1. **Windowing.** Sensor files are read in sorted order so every column is the same sensor for every subject. Each activity's signal is cut into sliding windows of 50 samples with 25% overlap.
@@ -79,6 +89,7 @@ Dataset/
 
 | File | What it does |
 |---|---|
+| `prepare_dataset.py` | Unzips the original download into the `Dataset/` layout |
 | `read_dataset.py` | Loads the raw CSVs per subject, activity and body position |
 | `create_subjects_features.py` | Windows the signals and builds the feature table for each subject into `SubjectsFeatures/` |
 | `main.py` | Trains and evaluates the classifiers, writes results and plots to `Output/` |
@@ -97,9 +108,13 @@ docker run --rm -v "$PWD":/app -u "$(id -u):$(id -g)" har python create_subjects
 docker run --rm -v "$PWD":/app -u "$(id -u):$(id -g)" har python main.py
 ```
 
-Both scripts run the 15 subjects in parallel on all CPU cores but one (change `N_JOBS` at the top of each script).
+Both scripts run the 15 subjects in parallel on all CPU cores. Set `N_JOBS` at the top of each script to `-2` to leave one core free, or to a small number if you run out of memory.
 
 **Stack:** Python 3.13, NumPy, pandas, scikit-learn, Matplotlib.
+
+## Code style
+
+The code is formatted and linted with [Ruff](https://docs.astral.sh/ruff/) (`ruff format` and `ruff check`), which also runs on every pull request.
 
 ## Versions
 

@@ -35,16 +35,18 @@ def get_function_duration(start_time):
 
 
 def remove_unwanted_columns(temp_df):
-    if not {'id', 'attr_time'}.issubset(temp_df.columns):
+    if not {"id", "attr_time"}.issubset(temp_df.columns):
         return temp_df
-    return temp_df.drop(['id', 'attr_time'], axis = 1)
+    return temp_df.drop(["id", "attr_time"], axis=1)
 
 
 def build_activity_frame(sensor_files, activity):
-    body_part_frames = [pd.DataFrame(remove_unwanted_columns(data))
-                        for file_name, data in sensor_files
-                        if any(body_part in file_name for body_part in BODY_PARTS)]
-    frame = pd.concat(body_part_frames, axis = 1, ignore_index = True)
+    body_part_frames = [
+        pd.DataFrame(remove_unwanted_columns(data))
+        for file_name, data in sensor_files
+        if any(body_part in file_name for body_part in BODY_PARTS)
+    ]
+    frame = pd.concat(body_part_frames, axis=1, ignore_index=True)
     frame = frame.dropna()
     frame["label"] = activity
     return frame
@@ -52,19 +54,20 @@ def build_activity_frame(sensor_files, activity):
 
 # Returns an array of shape (windows, WINDOW_SIZE, columns)
 def make_windows(frame):
-    data = frame.drop(columns = "label").to_numpy(dtype = float)
+    data = frame.drop(columns="label").to_numpy(dtype=float)
     step = WINDOW_SIZE - int(WINDOW_OVERLAP / 100 * WINDOW_SIZE)
     starts = np.arange(0, len(data) - WINDOW_SIZE, step)
     return data[starts[:, None] + np.arange(WINDOW_SIZE)]
 
 
 # Per column: std, mean, first 10% of the FFT
-# Cross-correlation instead: np.absolute(np.fft.ifft(np.fft.fft(w, axis = 1) * np.fft.fft(np.flip(w, axis = 1), axis = 1), axis = 1))
+# Cross-correlation instead:
+# np.absolute(np.fft.ifft(np.fft.fft(w, axis=1) * np.fft.fft(np.flip(w, axis=1), axis=1), axis=1))
 def calculate_features(windows):
-    fourier = np.absolute(np.fft.fft(windows, axis = 1))[:, :int(WINDOW_SIZE * 0.1), :]
-    std = windows.std(axis = 1, ddof = 1)[:, None, :]
-    mean = windows.mean(axis = 1)[:, None, :]
-    features = np.concatenate([std, mean, fourier], axis = 1)
+    fourier = np.absolute(np.fft.fft(windows, axis=1))[:, : int(WINDOW_SIZE * 0.1), :]
+    std = windows.std(axis=1, ddof=1)[:, None, :]
+    mean = windows.mean(axis=1)[:, None, :]
+    features = np.concatenate([std, mean, fourier], axis=1)
 
     # (windows, features per column, columns) -> one row per window, grouped by column
     return features.transpose(0, 2, 1).reshape(len(windows), -1)
@@ -89,19 +92,19 @@ def create_subject_features(subject_index):
 
     x = pd.DataFrame(np.concatenate(x))
     y = pd.DataFrame({"0": y})
-    keep = x.notna().all(axis = 1)
-    x[keep].to_csv("SubjectsFeatures/subject_" + str(subject_index) + "_x.csv", index = False)
-    y[keep].to_csv("SubjectsFeatures/subject_" + str(subject_index) + "_y.csv", index = False)
+    keep = x.notna().all(axis=1)
+    x[keep].to_csv("SubjectsFeatures/subject_" + str(subject_index) + "_x.csv", index=False)
+    y[keep].to_csv("SubjectsFeatures/subject_" + str(subject_index) + "_y.csv", index=False)
     print("subject", subject_index, "done:", int(keep.sum()), "windows of", size, "rows per activity")
     get_function_duration(start)
 
 
 if __name__ == "__main__":
-    os.makedirs("SubjectsFeatures", exist_ok = True)
+    os.makedirs("SubjectsFeatures", exist_ok=True)
     all_subjects_time = time.time()
-    
+
     # One process per subject, on all CPU cores
-    Parallel(n_jobs = N_JOBS)(delayed(create_subject_features)(i) for i in range(NUMBER_OF_SUBJECTS))
+    Parallel(n_jobs=N_JOBS)(delayed(create_subject_features)(i) for i in range(NUMBER_OF_SUBJECTS))
 
     print("Full Execution time: ")
     get_function_duration(all_subjects_time)
