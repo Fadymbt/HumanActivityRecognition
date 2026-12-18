@@ -102,6 +102,10 @@ for i in range(len(all_subjects)):
     y_train = y_train.values.ravel()
     y_test = y_test.values.ravel()
 
+    scaler = StandardScaler().fit(x_train)
+    x_train = scaler.transform(x_train)
+    x_test = scaler.transform(x_test)
+
     print("Starting Classification")
 
     start = time.time()
@@ -164,7 +168,7 @@ for i in range(len(all_subjects)):
     start = time.time()
     mlp = MLPClassifier(hidden_layer_sizes = (100, 80, 60, 40, 20, 10),
                         max_iter = 1000,
-                        activation = "identity")
+                        activation = "identity", random_state = 0)
     mlp.fit(x_train, y_train)
     y_pred_mlp = mlp.predict(x_test)
     all_accuracies = get_accuracy(y_test, y_pred_mlp, "MLP")

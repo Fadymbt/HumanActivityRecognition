@@ -130,7 +130,7 @@ def get_mic_files(mic_path):
 def read_csv_files(final_path):
     all_files = []
     for root, dirs, files in os.walk(final_path):
-        for file in files:
+        for file in sorted(files):
             if file != "readMe" and file != ".DS_Store":
                 csv_file = pd.read_csv(final_path + "/" + file)
                 all_files.append([file[:-4], csv_file])
