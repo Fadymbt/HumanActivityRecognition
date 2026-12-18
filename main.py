@@ -27,21 +27,21 @@ N_JOBS = -1
 
 # Name -> (plot title, model)
 CLASSIFIERS = {
-    "KNN": ("K Nearest Neighbor for subject ",
-            KNeighborsClassifier(n_neighbors = 16)),
-    "SVC": ("Support Vector Machine for subject ",
-            make_pipeline(StandardScaler(), SVC(gamma = 'auto'))),
-    "DTree": ("Decision Tree for subject ",
-              DecisionTreeClassifier(random_state = 0)),
-    "AdaDTree": ("Adaboost Decision Tree for subject ",
-                 AdaBoostClassifier(DecisionTreeClassifier(random_state = 0), n_estimators = 50, random_state = 0)),
-    "GNB": ("Gaussian Naive Bayes for subject ",
-            GaussianNB()),
-    "RFC": ("Random Forest Classifier for subject ",
-            RandomForestClassifier(max_depth = 6, random_state = 0)),
-    "MLP": ("Multilayer Perceptron for subject ",
-            MLPClassifier(hidden_layer_sizes = (100, 80, 60, 40, 20, 10), max_iter = 1000,
-                          activation = "identity", random_state = 0)),
+    "KNN": ("K Nearest Neighbor for subject ", KNeighborsClassifier(n_neighbors=16)),
+    "SVC": ("Support Vector Machine for subject ", make_pipeline(StandardScaler(), SVC(gamma="auto"))),
+    "DTree": ("Decision Tree for subject ", DecisionTreeClassifier(random_state=0)),
+    "AdaDTree": (
+        "Adaboost Decision Tree for subject ",
+        AdaBoostClassifier(DecisionTreeClassifier(random_state=0), n_estimators=50, random_state=0),
+    ),
+    "GNB": ("Gaussian Naive Bayes for subject ", GaussianNB()),
+    "RFC": ("Random Forest Classifier for subject ", RandomForestClassifier(max_depth=6, random_state=0)),
+    "MLP": (
+        "Multilayer Perceptron for subject ",
+        MLPClassifier(
+            hidden_layer_sizes=(100, 80, 60, 40, 20, 10), max_iter=1000, activation="identity", random_state=0
+        ),
+    ),
 }
 
 
@@ -53,23 +53,32 @@ def get_function_duration(start_time):
 
 
 def get_accuracy(y, y_pred, algorithm_name):
-    f1_macro = "f1 score macro " + algorithm_name + " = " + \
-               str(round(f1_score(y, y_pred, average = 'macro') * 100, 4)) + "%"
-    f1_micro = "f1 score micro " + algorithm_name + " = " + \
-               str(round(f1_score(y, y_pred, average = 'micro') * 100, 4)) + "%"
-    acc = "accuracy " + algorithm_name + " = " + \
-          str(round(accuracy_score(y, y_pred) * 100, 4)) + "%"
+    f1_macro = (
+        "f1 score macro "
+        + algorithm_name
+        + " = "
+        + str(round(f1_score(y, y_pred, average="macro") * 100, 4))
+        + "%"
+    )
+    f1_micro = (
+        "f1 score micro "
+        + algorithm_name
+        + " = "
+        + str(round(f1_score(y, y_pred, average="micro") * 100, 4))
+        + "%"
+    )
+    acc = "accuracy " + algorithm_name + " = " + str(round(accuracy_score(y, y_pred) * 100, 4)) + "%"
     return f1_macro + "\n" + f1_micro + "\n" + acc
 
 
 def generate_confusion_matrix(algorithm, x, y, title, index, acc):
     ConfusionMatrixDisplay.from_estimator(algorithm, x, y)
     plt.title(title + str(index + 1))
-    plt.xticks(rotation = 90)
+    plt.xticks(rotation=90)
     plt.xlabel("Predicted label\n" + acc)
     plt.tight_layout()
     folder = "Output/Subject_" + str(index + 1)
-    os.makedirs(folder, exist_ok = True)
+    os.makedirs(folder, exist_ok=True)
     plt.savefig(folder + "/" + title + str(index + 1) + ".jpg")
     # Free memory
     plt.close()
@@ -87,7 +96,7 @@ def split_leave_one_out(all_subjects, test_index):
     x_test, y_test = all_subjects[test_index]
 
     # Shuffle the training data
-    x_train, _, y_train, _ = train_test_split(x_train, y_train, test_size = 0.01, random_state = 42)
+    x_train, _, y_train, _ = train_test_split(x_train, y_train, test_size=0.01, random_state=42)
 
     # Scale using the training subjects only
     scaler = StandardScaler().fit(x_train)
@@ -104,12 +113,14 @@ def evaluate_subject(all_subjects, i):
         model = clone(template)
         model.fit(x_train, y_train)
         y_pred = model.predict(x_test)
-        results.append({
-            "subject": i + 1,
-            "classifier": name,
-            "accuracy": round(accuracy_score(y_test, y_pred) * 100, 2),
-            "f1_macro": round(f1_score(y_test, y_pred, average = 'macro') * 100, 2),
-        })
+        results.append(
+            {
+                "subject": i + 1,
+                "classifier": name,
+                "accuracy": round(accuracy_score(y_test, y_pred) * 100, 2),
+                "f1_macro": round(f1_score(y_test, y_pred, average="macro") * 100, 2),
+            }
+        )
         generate_confusion_matrix(model, x_test, y_test, title, i, get_accuracy(y_test, y_pred, name))
         print("subject", i + 1, name, "accuracy", results[-1]["accuracy"], "%")
 
@@ -123,17 +134,21 @@ def main():
     all_subjects = [get_subject(i) for i in range(NUMBER_OF_SUBJECTS)]
 
     # One process per left-out subject, on all CPU cores
-    per_subject = Parallel(n_jobs = N_JOBS)(
-        delayed(evaluate_subject)(all_subjects, i) for i in range(NUMBER_OF_SUBJECTS))
+    per_subject = Parallel(n_jobs=N_JOBS)(
+        delayed(evaluate_subject)(all_subjects, i) for i in range(NUMBER_OF_SUBJECTS)
+    )
     results = [row for subject_results in per_subject for row in subject_results]
 
     # Save the results and the average per classifier
-    os.makedirs("Output", exist_ok = True)
+    os.makedirs("Output", exist_ok=True)
     results = pd.DataFrame(results)
-    results.to_csv("Output/results.csv", index = False)
-    summary = (results.groupby("classifier")[["accuracy", "f1_macro"]]
-               .agg(["mean", "std"]).round(2)
-               .sort_values(("accuracy", "mean"), ascending = False))
+    results.to_csv("Output/results.csv", index=False)
+    summary = (
+        results.groupby("classifier")[["accuracy", "f1_macro"]]
+        .agg(["mean", "std"])
+        .round(2)
+        .sort_values(("accuracy", "mean"), ascending=False)
+    )
     summary.to_csv("Output/summary.csv")
     print("\nAverage over all subjects (leave-one-subject-out):")
     print(summary.to_string())
