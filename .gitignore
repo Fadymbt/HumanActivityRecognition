@@ -266,3 +266,4 @@ SubjectsFeatures/
 Output/
 List Of Outputs/
 .idea/
+.ruff_cache/
